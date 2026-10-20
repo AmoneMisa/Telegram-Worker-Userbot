@@ -11,6 +11,7 @@ import { createPhotoCache } from './src/photo-cache.js';
 import { registerRoutes } from './src/routes.js';
 import { requireWorkerKey } from './src/worker-auth.js';
 import { registerBotRelay } from './src/bot-relay.js';
+import { createConnectionWatchdog, watchdogOptionsFromEnv } from './src/connection-watchdog.js';
 
 const envFile = loadEnv();
 if (envFile) console.log('[tg-worker] loaded env from ' + envFile);
@@ -173,6 +174,18 @@ function persistSessionIfChanged() {
 persistSessionIfChanged();
 const sessionTimer = setInterval(persistSessionIfChanged, 60 * 60 * 1000);
 if (sessionTimer.unref) sessionTimer.unref();
+
+// Reconnect in place when Telegram drops us; if that keeps failing, exit so
+// Docker's restart policy brings up a fresh process (see the module header).
+const watchdogOptions = watchdogOptionsFromEnv();
+if (watchdogOptions.enabled) {
+  createConnectionWatchdog({
+    getClient: () => client,
+    isSessionDead: () => sessionDead !== null,
+    intervalMs: watchdogOptions.intervalMs,
+    graceMs: watchdogOptions.graceMs,
+  }).start();
+}
 
 const gateway = createTelegramGateway({
   getClient: () => client,

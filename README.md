@@ -148,6 +148,20 @@ Note that `/opt/tg-worker` is a deployment target, not a workspace — the scrip
 does `git reset --hard`, so local edits there are discarded. `worker.env` and
 `photo-cache/` are gitignored and survive.
 
+## Self-healing
+
+If Telegram drops the connection, gramjs gives up after a few retries and the
+process stays alive but useless: `/health` reports `ok:false` and every request
+fails with "Cannot send requests while disconnected". Docker only restarts a
+container that exits, so this used to need a manual `docker restart`.
+
+`src/connection-watchdog.js` checks the client every
+`TG_WATCHDOG_INTERVAL_SECONDS` (30). It first reconnects in place; if the
+client is still down after `TG_WATCHDOG_GRACE_SECONDS` (180) it exits with code
+1 and `restart: unless-stopped` starts a fresh process. An invalid session is
+left alone (a restart cannot fix it; see "Session lifecycle"). Set the grace to
+`0` to disable.
+
 ## Deploy notes
 
 - Runs best on a host/region that can reach Telegram's data centers directly.
