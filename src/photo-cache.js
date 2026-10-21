@@ -57,6 +57,8 @@ export async function createPhotoCache({
       const now = Date.now();
       let removed = 0;
       for (const file of files) {
+        // Only cached photos expire; other files here (peers.json) are state.
+        if (!file.endsWith('.jpg')) continue;
         const fullPath = path.join(dir, file);
         try {
           const details = await stat(fullPath);

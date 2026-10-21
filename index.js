@@ -8,6 +8,7 @@ import { loadEnv, envFilePath, readEnvFile, writeEnvVar } from './env.mjs';
 import { interactiveLogin, isDeadSession, canPrompt } from './session.mjs';
 import { createTelegramGateway } from './src/telegram-gateway.js';
 import { createPhotoCache } from './src/photo-cache.js';
+import { createPeerCache } from './src/peer-cache.js';
 import { registerRoutes } from './src/routes.js';
 import { requireWorkerKey } from './src/worker-auth.js';
 import { registerBotRelay } from './src/bot-relay.js';
@@ -187,15 +188,25 @@ if (watchdogOptions.enabled) {
   }).start();
 }
 
+const peerCache = await createPeerCache();
+console.log('[tg-worker] peer cache: ' + peerCache.size() + ' channel(s) loaded');
 const gateway = createTelegramGateway({
   getClient: () => client,
   onError: noteTelegramError,
+  peerCache,
 });
 const photoCache = await createPhotoCache();
 
 photoCache.cleanup();
 const cleanupTimer = setInterval(() => photoCache.cleanup(), 6 * 60 * 60 * 1000);
 if (cleanupTimer.unref) cleanupTimer.unref();
+
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.once(signal, () => {
+    // Keep the resolved-channel map across restarts (see src/peer-cache.js).
+    peerCache.flush().finally(() => process.exit(0));
+  });
+}
 
 const app = express();
 const workerKey = String(process.env.WORKER_API_KEY || '').trim();

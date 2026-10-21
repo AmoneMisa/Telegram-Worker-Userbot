@@ -162,6 +162,18 @@ client is still down after `TG_WATCHDOG_GRACE_SECONDS` (180) it exits with code
 left alone (a restart cannot fix it; see "Session lifecycle"). Set the grace to
 `0` to disable.
 
+### Channel lookups and Telegram rate limits
+
+Looking a channel up by `@username` (`contacts.ResolveUsername`) is the call
+Telegram limits hardest: a burst earns a FLOOD_WAIT of many hours. The worker
+therefore
+
+- keeps resolved channels in `photo-cache/peers.json` (ids and access hashes
+  do not change), so a restart does not re-resolve every channel;
+- spaces first-time lookups `TG_RESOLVE_INTERVAL_MS` apart (default 2000);
+- while Telegram says wait, answers uncached channels immediately with
+  `429` and a `Retry-After` header instead of calling Telegram again.
+
 ## Deploy notes
 
 - Runs best on a host/region that can reach Telegram's data centers directly.

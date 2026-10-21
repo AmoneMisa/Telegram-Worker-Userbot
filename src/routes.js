@@ -1,4 +1,16 @@
 import { createHash } from 'node:crypto';
+import { FloodWaitActiveError, floodWaitSeconds } from './telegram-gateway.js';
+
+// A Telegram rate limit is not an upstream failure: 429 + Retry-After tells the
+// caller to wait instead of retrying into the limit.
+export function sendTelegramError(res, err, msg) {
+  const seconds = err instanceof FloodWaitActiveError ? err.retryAfterSeconds : floodWaitSeconds(err);
+  if (seconds > 0) {
+    res.setHeader('Retry-After', String(seconds));
+    return res.status(429).json({ ok: false, error: msg, retryAfter: seconds });
+  }
+  return res.status(502).json({ ok: false, error: msg });
+}
 
 function extractMessageUrls(message, text, webpage) {
   const urls = [];
@@ -141,7 +153,7 @@ export function registerRoutes(app, { gateway, photoCache, health }) {
     } catch (err) {
       const msg = err?.message ?? String(err);
       console.warn(`[tg-worker] photo ${key} failed: ${msg}`);
-      res.status(502).json({ ok: false, error: msg });
+      sendTelegramError(res, err, msg);
     }
   });
 
@@ -165,7 +177,7 @@ export function registerRoutes(app, { gateway, photoCache, health }) {
     } catch (err) {
       const msg = err?.message ?? String(err);
       console.warn(`[tg-worker] fingerprint ${key} failed: ${msg}`);
-      res.status(502).json({ ok: false, error: msg });
+      sendTelegramError(res, err, msg);
     }
   });
 
@@ -183,7 +195,7 @@ export function registerRoutes(app, { gateway, photoCache, health }) {
     } catch (err) {
       const msg = err?.message ?? String(err);
       console.warn(`[tg-worker] @${channel} failed: ${msg}`);
-      res.status(502).json({ ok: false, error: msg });
+      sendTelegramError(res, err, msg);
     }
   });
 }
