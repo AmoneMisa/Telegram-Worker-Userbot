@@ -174,6 +174,16 @@ therefore
 - while Telegram says wait, answers uncached channels immediately with
   `429` and a `Retry-After` header instead of calling Telegram again.
 
+### Web-preview fallback
+
+While MTProto is rate limited or disconnected, `/history` and `/photo` fall back to
+Telegram's public preview (`t.me/s/<channel>`) for channels that publish one
+(about 100 of the 139 housing channels). The answer carries `degraded: true` and
+`source: "web-preview"`; it has no photo fingerprints, and `/photo-fingerprint`
+never falls back. Channels without a preview, and every other error, keep their
+normal 429/502. Preview requests are spaced `TG_PREVIEW_INTERVAL_MS` (1000) apart
+and pages are cached for a minute. `TG_WEB_PREVIEW_FALLBACK=0` turns it off.
+
 ## Deploy notes
 
 - Runs best on a host/region that can reach Telegram's data centers directly.

@@ -9,6 +9,7 @@ import { interactiveLogin, isDeadSession, canPrompt } from './session.mjs';
 import { createTelegramGateway } from './src/telegram-gateway.js';
 import { createPhotoCache } from './src/photo-cache.js';
 import { createPeerCache } from './src/peer-cache.js';
+import { createWebPreview } from './src/web-preview.js';
 import { registerRoutes } from './src/routes.js';
 import { requireWorkerKey } from './src/worker-auth.js';
 import { registerBotRelay } from './src/bot-relay.js';
@@ -215,9 +216,13 @@ if (registerBotRelay(app, { enabled: Boolean(workerKey) })) {
   console.log('[tg-worker] Bot API relay enabled at /telegram/bot<token>/<method>');
 }
 if (!workerKey) console.warn('[tg-worker] WORKER_API_KEY is not set: the HTTP API is open to anyone who can reach it');
+// Public web preview as a degraded fallback while MTProto is rate limited or
+// down (TG_WEB_PREVIEW_FALLBACK=0 turns it off).
+const webPreview = process.env.TG_WEB_PREVIEW_FALLBACK === '0' ? null : createWebPreview();
 registerRoutes(app, {
   gateway,
   photoCache,
+  webPreview,
   health: () => ({
     ok: client.connected === true && sessionDead === null,
     ...(sessionDead

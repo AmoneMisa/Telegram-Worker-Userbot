@@ -3,6 +3,14 @@ import { FloodWaitActiveError, floodWaitSeconds } from './telegram-gateway.js';
 
 // A Telegram rate limit is not an upstream failure: 429 + Retry-After tells the
 // caller to wait instead of retrying into the limit.
+// Failures that the public web preview can cover for: Telegram rate limits and a
+// dropped MTProto connection. Everything else is a real error and stays one.
+export function canFallBackToWebPreview(err) {
+  return err instanceof FloodWaitActiveError
+    || floodWaitSeconds(err) > 0
+    || /disconnected|connection (?:closed|lost|timed out)/i.test(String(err?.message || ''));
+}
+
 export function sendTelegramError(res, err, msg) {
   const seconds = err instanceof FloodWaitActiveError ? err.retryAfterSeconds : floodWaitSeconds(err);
   if (seconds > 0) {
@@ -122,16 +130,26 @@ function normalizeHistory(messages) {
   return { messages: out, minId };
 }
 
-export function registerRoutes(app, { gateway, photoCache, health }) {
+export function registerRoutes(app, { gateway, photoCache, health, webPreview = null }) {
   app.get('/health', (_req, res) => {
     res.json(health());
   });
 
-  async function loadPhoto(channel, id) {
+  async function loadPhoto(channel, id, { allowPreview = false } = {}) {
     let buf = await photoCache.get(channel, id);
     if (buf) return buf;
 
-    buf = await gateway.getPhoto(channel, id);
+    try {
+      buf = await gateway.getPhoto(channel, id);
+    } catch (err) {
+      if (!allowPreview || !webPreview || !canFallBackToWebPreview(err)) throw err;
+      buf = await webPreview.getPhoto(channel, id).catch(() => null);
+      if (!buf) throw err;
+      console.warn(`[tg-worker] photo ${channel}/${id} served from the web preview`);
+      // Not cached: /photo-fingerprint hashes the cached MTProto JPEG and the
+      // preview image is a different encoding of the same photo.
+      return buf;
+    }
     if (!buf) return null;
     await photoCache.set(channel, id, buf);
     return buf;
@@ -146,7 +164,7 @@ export function registerRoutes(app, { gateway, photoCache, health }) {
 
     const key = `${channel}/${id}`;
     try {
-      const buf = await loadPhoto(channel, id);
+      const buf = await loadPhoto(channel, id, { allowPreview: true });
       if (!buf) return res.status(404).json({ ok: false, error: 'no photo' });
       res.setHeader('Content-Type', 'image/jpeg');
       res.send(buf);
@@ -195,6 +213,13 @@ export function registerRoutes(app, { gateway, photoCache, health }) {
     } catch (err) {
       const msg = err?.message ?? String(err);
       console.warn(`[tg-worker] @${channel} failed: ${msg}`);
+      if (webPreview && canFallBackToWebPreview(err)) {
+        const page = await webPreview.getHistory(channel, { limit, beforeId }).catch(() => null);
+        if (page) {
+          console.warn(`[tg-worker] @${channel} served from the web preview`);
+          return res.json({ ok: true, degraded: true, source: 'web-preview', ...page });
+        }
+      }
       sendTelegramError(res, err, msg);
     }
   });
