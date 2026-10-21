@@ -121,11 +121,13 @@ export function createWebPreview({
   intervalMs = Math.max(0, Number(process.env.TG_PREVIEW_INTERVAL_MS ?? 1000)),
   timeoutMs = 15_000,
   cacheMs = 60_000,
+  photosPerMinute = Math.max(0, Number(process.env.TG_PREVIEW_PHOTOS_PER_MINUTE ?? 12)),
   now = () => Date.now(),
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
   const enqueue = createSerialQueue();
   const pages = new Map();
+  const photoStamps = [];
   let lastRequestAt = 0;
 
   async function pace() {
@@ -174,6 +176,15 @@ export function createWebPreview({
     if (!CHANNEL_RE.test(String(channel)) || !Number.isInteger(Number(id)) || Number(id) <= 0) {
       return Promise.resolve(null);
     }
+
+    // A crawl hashes and classifies every photo of every listing it saves, which
+    // is hundreds of photo requests per channel and two t.me requests each. That
+    // starves the history pages that carry the actual listings and hammers a
+    // throttled endpoint. Past the budget a photo simply answers "unavailable".
+    const cutoff = now() - 60_000;
+    while (photoStamps.length && photoStamps[0] < cutoff) photoStamps.shift();
+    if (photoStamps.length >= photosPerMinute) return Promise.resolve(null);
+    photoStamps.push(now());
 
     return enqueue(async () => {
       const embed = await request(`https://t.me/${channel}/${Number(id)}?embed=1&mode=tme`);

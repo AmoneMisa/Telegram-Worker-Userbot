@@ -156,3 +156,32 @@ test('/photo falls back to the preview, /photo-fingerprint never does', async ()
     close();
   }
 });
+
+test('photo fallbacks are budgeted per minute so a crawl cannot starve history pages', async () => {
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+  const embed = `<a class="tgme_widget_message_photo_wrap" style="background-image:url('https://cdn4.telesco.pe/file/p.jpg')"></a>`;
+  const calls = [];
+  let time = 1_000_000;
+  const preview = createWebPreview({
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      return {
+        status: 200,
+        text: async () => embed,
+        arrayBuffer: async () => jpeg.buffer,
+      };
+    },
+    intervalMs: 0,
+    photosPerMinute: 2,
+    now: () => time,
+  });
+
+  assert.ok(await preview.getPhoto('arenda_samarkand', 1));
+  assert.ok(await preview.getPhoto('arenda_samarkand', 2));
+  const before = calls.length;
+  assert.equal(await preview.getPhoto('arenda_samarkand', 3), null, 'over budget: unavailable, no request made');
+  assert.equal(calls.length, before);
+
+  time += 61_000;
+  assert.ok(await preview.getPhoto('arenda_samarkand', 3), 'the budget refills after a minute');
+});

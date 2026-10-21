@@ -182,7 +182,10 @@ Telegram's public preview (`t.me/s/<channel>`) for channels that publish one
 `source: "web-preview"`; it has no photo fingerprints, and `/photo-fingerprint`
 never falls back. Channels without a preview, and every other error, keep their
 normal 429/502. Preview requests are spaced `TG_PREVIEW_INTERVAL_MS` (1000) apart
-and pages are cached for a minute. `TG_WEB_PREVIEW_FALLBACK=0` turns it off.
+and pages are cached for a minute. Photo fallbacks are limited to
+`TG_PREVIEW_PHOTOS_PER_MINUTE` (12): a crawl asks for every photo of every
+listing, which would otherwise starve the history pages. `TG_WEB_PREVIEW_FALLBACK=0`
+turns it off.
 
 ## Deploy notes
 
