@@ -34,6 +34,11 @@ test('a preview page is parsed into the /history shape, newest first', () => {
   assert.equal(albumMessage.date, '2026-10-16T06:28:58.000Z');
   assert.equal(albumMessage.hasPhoto, true);
   assert.deepEqual(albumMessage.photoIds, [7137, 7138, 7139]);
+  assert.deepEqual(albumMessage.photoUrls, [
+    'https://cdn4.telesco.pe/file/7137.jpg',
+    'https://cdn4.telesco.pe/file/7138.jpg',
+    'https://cdn4.telesco.pe/file/7139.jpg',
+  ]);
   assert.deepEqual(albumMessage.photoFingerprints, []);
   assert.deepEqual(albumMessage.urls, ['https://t.me/zolotoykluch']);
 
@@ -41,6 +46,7 @@ test('a preview page is parsed into the /history shape, newest first', () => {
   assert.equal(textOnly.text, 'Только текст\nвторая строка');
   assert.equal(textOnly.hasPhoto, false);
   assert.deepEqual(textOnly.photoIds, []);
+  assert.deepEqual(textOnly.photoUrls, []);
 });
 
 test('only Telegram CDN photo URLs are accepted from an embed page', () => {

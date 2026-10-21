@@ -75,6 +75,7 @@ export function parsePreviewPage(html) {
     )].sort((a, b) => a - b);
     const hasPhotoWrap = /tgme_widget_message_photo_wrap/.test(block);
     const ids = photoIds.length ? photoIds : hasPhotoWrap ? [id] : [];
+    const cdn = photoUrlsById(block);
 
     const textHtml = textBlock(block);
     const date = block.match(/tgme_widget_message_date[\s\S]{0,300}?<time[^>]*datetime="([^"]+)"/);
@@ -86,6 +87,9 @@ export function parsePreviewPage(html) {
       date: Number.isNaN(time) ? null : new Date(time).toISOString(),
       hasPhoto: ids.length > 0,
       photoIds: ids,
+      // Direct Telegram CDN URLs in the order of photoIds (null when unknown), so
+      // a caller can show the photos while /photo is unavailable.
+      photoUrls: ids.map((photoId) => cdn.get(photoId) ?? null),
       photoFingerprints: [],
       preview: null,
       urls: textHtml ? messageUrls(textHtml) : [],
@@ -100,20 +104,36 @@ export function parsePreviewPage(html) {
 }
 
 // The photo's CDN URL inside a single-message embed page.
-export function parseEmbedPhotoUrl(html) {
-  const match = String(html || '').match(
-    /tgme_widget_message_photo_wrap[^>]*background-image:url\(['"]?([^'")]+)['"]?\)/i,
-  );
-  const url = match ? decodeEntities(match[1]) : null;
+// Only Telegram's own CDN: the URL comes out of fetched HTML.
+function trustedCdnUrl(raw) {
+  const url = raw ? decodeEntities(raw) : null;
   if (!url) return null;
   try {
     const { protocol, hostname } = new URL(url);
-    // Only Telegram's own CDN: the URL comes out of fetched HTML.
     const trusted = /(?:^|\.)(?:telesco\.pe|telegram\.org|t\.me)$/i.test(hostname);
     return protocol === 'https:' && trusted ? url : null;
   } catch {
     return null;
   }
+}
+
+export function parseEmbedPhotoUrl(html) {
+  const match = String(html || '').match(
+    /tgme_widget_message_photo_wrap[^>]*background-image:url\(['"]?([^'")]+)['"]?\)/i,
+  );
+  return trustedCdnUrl(match?.[1]);
+}
+
+// Photo CDN URL per message id, read from the photo anchors of one message.
+function photoUrlsById(block) {
+  const urls = new Map();
+  for (const tag of block.match(/<a\b[^>]*tgme_widget_message_photo_wrap[^>]*>/g) || []) {
+    const id = tag.match(/href="https?:\/\/t\.me\/[^"/]+\/(\d+)(?:\?single)?"/);
+    const image = tag.match(/background-image:url\(['"]?([^'")]+)['"]?\)/i);
+    const url = trustedCdnUrl(image?.[1]);
+    if (id && url) urls.set(Number(id[1]), url);
+  }
+  return urls;
 }
 
 export function createWebPreview({
